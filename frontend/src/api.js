@@ -1,4 +1,7 @@
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/$/, '');
+const DEFAULT_API_BASE = import.meta.env.PROD
+  ? 'https://pulse-website-monitor.onrender.com/api'
+  : 'http://localhost:8000/api';
+const API_BASE = (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/+$/, '');
 
 async function request(path, options) {
   const response = await fetch(`${API_BASE}${path}`, options);

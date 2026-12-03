@@ -45,6 +45,46 @@ class PulseApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"ok": True})
 
+    def test_cors_allows_production_and_local_frontend_origins(self):
+        origins = (
+            "https://pulse-website-monitor.vercel.app",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        )
+        for origin in origins:
+            with self.subTest(origin=origin):
+                response = self.client.get("/api/health", headers={"Origin": origin})
+                self.assertEqual(response.headers.get("access-control-allow-origin"), origin)
+                self.assertNotIn("access-control-allow-credentials", response.headers)
+
+    def test_cors_preflight_allows_api_methods_and_headers_without_wildcards(self):
+        response = self.client.options(
+            "/api/websites",
+            headers={
+                "Origin": "https://pulse-website-monitor.vercel.app",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,authorization",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"),
+            "https://pulse-website-monitor.vercel.app",
+        )
+        self.assertIn("POST", response.headers.get("access-control-allow-methods", ""))
+        allowed_headers = response.headers.get("access-control-allow-headers", "").lower()
+        self.assertIn("content-type", allowed_headers)
+        self.assertIn("authorization", allowed_headers)
+        self.assertNotIn("access-control-allow-credentials", response.headers)
+
+    def test_cors_rejects_unconfigured_origins(self):
+        response = self.client.get(
+            "/api/health",
+            headers={"Origin": "https://untrusted.example"},
+        )
+        self.assertNotIn("access-control-allow-origin", response.headers)
+
     async def record_successful_check(self, website_id, url):
         with main.SessionLocal() as db:
             db.add(main.Check(

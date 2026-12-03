@@ -9,7 +9,7 @@ Pulse is a full-stack website monitoring dashboard. It records real HTTP checks,
 - Per-monitor uptime, last response, HTTP status, and response-time charts.
 - Actual SQLite check history with 1-hour, 6-hour, 24-hour, and 7-day chart ranges.
 - Light and dark themes, with the selected theme saved in the browser.
-- Optional Gemini insights with a readable rule-based fallback.
+- Optional Gemini insights with Groq as a provider fallback and readable rule-based guidance if both AI providers fail.
 - Persistent SQLite notification and incident records for DOWN transitions; incidents resolve on UP or SLOW.
 - A notification bell in the dashboard header showing recent notifications, unread/active counts, mark-read controls, and per-notification delete actions.
 - Automatic alert refresh every 15 seconds; sustained outages can send one reminder per incident.
@@ -21,7 +21,7 @@ Pulse is a full-stack website monitoring dashboard. It records real HTTP checks,
 - **Frontend:** React, Vite, Recharts, Lucide icons
 - **Backend:** FastAPI, HTTPX, APScheduler
 - **Storage:** SQLite, SQLAlchemy
-- **AI:** Google Gemini API through `google-genai` (optional)
+- **AI:** Google Gemini API through `google-genai`; Groq Chat Completions through the existing HTTPX dependency; rule-based fallback
 
 No extra frontend dependencies are required beyond those already listed in `frontend/package.json`.
 
@@ -42,16 +42,25 @@ React dashboard (Vite)
           ▼
 FastAPI ─ HTTPX checks ─ APScheduler ─ SQLAlchemy ─ SQLite
                                 ├────── incident and notification records
-                                └────── optional Gemini API call
+                                └────── Gemini API, then Groq fallback
 ```
 
 The database schema remains in `backend/main.py`; SQLAlchemy creates new tables automatically while leaving existing website and check tables intact. Monitoring, charts, incidents, and notifications use persisted SQLite records, not generated data.
+
+## Design choices
+
+- **Separate frontend and API:** React/Vite handles the dashboard while FastAPI owns monitoring, persistence, and AI requests. This keeps provider keys on the backend and makes the API independently testable.
+- **SQLite for a simple setup:** the project needs no separate database service, while checks, incidents, and notifications still persist across restarts. A multi-user production deployment should use a managed database and schema migrations.
+- **In-process scheduling:** APScheduler avoids adding a separate worker or queue for this single-instance project. A multi-instance deployment would need a scheduler that prevents duplicate monitoring jobs.
+- **Polling instead of WebSockets:** the dashboard refreshes alert data every 15 seconds, which is simple to operate for this project and avoids extra real-time infrastructure.
+- **Charts show recorded checks:** Recharts visualizes saved SQLite history; the UI does not invent chart points or statistics.
+- **Layered AI fallback:** Gemini is tried first, then Groq; if neither returns usable text, deterministic guidance keeps the feature useful during provider outages.
 
 ## Requirements
 
 - Python 3.10 or newer
 - Node.js and npm
-- A Gemini API key only if you want AI-generated explanations
+- A Gemini and/or Groq API key for hosted AI-generated explanations; rule-based guidance works without either key
 
 ## Installation and startup
 
@@ -81,7 +90,9 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open the Vite URL (normally `http://localhost:5173`). Set `VITE_API_URL` in `frontend/.env` only if the backend API is hosted at a different address. This variable is public frontend configuration; never put API keys in it.
+Open the Vite URL (normally `http://localhost:5173`). The production frontend uses `https://pulse-website-monitor.onrender.com/api` by default. You can override it with `VITE_API_URL` in Vercel's frontend environment settings or `frontend/.env` for local development. Vite reads this value at build time, so redeploy the frontend after changing it. This variable is public frontend configuration; never put API keys in it.
+
+The backend allows CORS only from `https://pulse-website-monitor.vercel.app` and the local Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`. If the production frontend domain changes, update the explicit origin list in `backend/main.py` and redeploy the backend.
 
 Production compilation:
 
@@ -143,6 +154,22 @@ Pulse tries Gemini first when `GEMINI_API_KEY` is configured, with a 15-second r
 
 Set `GEMINI_API_KEY` in `backend/.env` for the primary provider. For the fallback, create a key through the [Groq Console](https://console.groq.com/keys) and set `GROQ_API_KEY`; model names are configurable with `GEMINI_MODEL` and `GROQ_MODEL`. The default Groq model is `openai/gpt-oss-20b`, with low reasoning effort and a bounded completion length for concise insight text. Restart FastAPI after changing either key. Provider availability, access, and quota depend on the respective accounts and services.
 
+### AI tools used
+
+- **Google Gemini API** (`gemini-3.6-flash` by default) is the primary language model.
+- **Groq API** (`openai/gpt-oss-20b` by default) is tried when Gemini is unavailable, times out, or returns unusable text.
+- **Pulse's rule-based guidance** is the final fallback; it can explain common results such as an expired SSL certificate without either provider.
+
+Both AI providers receive the selected check details so their explanation refers to the same status, timestamp, and result shown in the dashboard. Provider keys belong only in `backend/.env`, never in frontend code or screenshots.
+
+## What I would improve next
+
+- Add login and per-user monitor ownership before exposing the dashboard to multiple users.
+- Move production data to PostgreSQL with explicit schema migrations, retention rules, and backups.
+- Run checks from multiple regions and add maintenance windows or configurable alert policies to reduce false alarms.
+- Add an external scheduler/worker for multi-instance deployments so checks cannot run twice.
+- Expand browser-level tests and operational metrics for dashboard responsiveness, provider failures, and alert delivery.
+
 ## API
 
 - `GET /api/health` — backend health.
@@ -157,7 +184,7 @@ Set `GEMINI_API_KEY` in `backend/.env` for the primary provider. For the fallbac
 - `POST /api/websites` — add `{ "url": "https://example.com" }` and run an initial check.
 - `POST /api/websites/{id}/check` — run or join an in-flight manual/scheduled check.
 - `DELETE /api/websites/{id}` — remove the website and its history.
-- `POST /api/websites/{id}/explain` — explain the latest check using Gemini or the rule-based fallback.
+- `POST /api/websites/{id}/explain` — explain the selected check using Gemini, Groq, or rule-based guidance.
 
 ## Tests
 
