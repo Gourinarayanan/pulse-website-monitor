@@ -90,9 +90,9 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open the Vite URL (normally `http://localhost:5173`). The production frontend uses `https://pulse-website-monitor.onrender.com/api` by default. You can override it with `VITE_API_URL` in Vercel's frontend environment settings or `frontend/.env` for local development. Vite reads this value at build time, so redeploy the frontend after changing it. This variable is public frontend configuration; never put API keys in it.
+Open the Vite URL (normally `http://localhost:5173`). For deployment, set `VITE_API_URL` in your frontend hosting provider's environment settings to your backend API base URL, including the `/api` path. Vite reads this value at build time, so rebuild the frontend after changing it. This variable is public frontend configuration; never put API keys in it.
 
-The backend allows CORS only from `https://pulse-website-monitor.vercel.app` and the local Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`. If the production frontend domain changes, update the explicit origin list in `backend/main.py` and redeploy the backend.
+The backend allows CORS only from its configured frontend origin and the local Vite origins `http://localhost:5173` and `http://127.0.0.1:5173`. If the frontend domain changes, update the explicit origin list in `backend/main.py` and redeploy the backend.
 
 Production compilation:
 
